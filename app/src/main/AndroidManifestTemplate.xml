@@ -1,14 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Define package visibility for app installation checks -->
+    <!-- Define package visibility dynamically from the engine rules -->
     <queries>
-        <package android:name="com.instagram.android" />
-        <package android:name="com.spotify.music" />
-        <package android:name="com.google.android.youtube" />
-        <package android:name="com.twitter.android" />
-        <package android:name="com.zhiliaoapp.musically" />
         <package android:name="com.brave.browser" />
+        ${dynamicQueries}
     </queries>
 
     <application
@@ -33,18 +29,8 @@
                 <data android:scheme="http" />
                 <data android:scheme="https" />
 
-                <!-- Target Hosts -->
-                <data android:host="instagram.com" />
-                <data android:host="www.instagram.com" />
-                <data android:host="spotify.com" />
-                <data android:host="open.spotify.com" />
-                <data android:host="youtube.com" />
-                <data android:host="www.youtube.com" />
-                <data android:host="youtu.be" />
-                <data android:host="tiktok.com" />
-                <data android:host="vm.tiktok.com" />
-                <data android:host="twitter.com" />
-                <data android:host="x.com" />
+                <!-- Auto-generated hosts from rules.json -->
+                ${dynamicHosts}
             </intent-filter>
         </activity>
     </application>

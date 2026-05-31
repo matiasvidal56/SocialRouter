@@ -12,7 +12,7 @@ import com.mat.dev.urlcleaner.core.CleanResult
 
 class MainActivity : AppCompatActivity() {
 
-    private val isDebugMode = false
+    private val isDebugMode = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
