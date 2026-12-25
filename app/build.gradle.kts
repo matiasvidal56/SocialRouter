@@ -5,8 +5,16 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+// Keep manifest generation pinned to the same UrlCleanerEngine revision as the
+// runtime dependency in gradle/libs.versions.toml. Do not use main here: the
+// manifest and runtime rules must never drift apart.
+// Temporary pre-release test revision: UrlCleanerEngine PR #1 commit.
+// Change to v1.2.0 together with libs.versions.toml after the release is tagged.
+val urlCleanerRulesRevision = "b096978c7998a33a2f3dca08df17634b28c220b1"
+
 fun fetchManifestData(): Pair<String, String> {
-    val url = "https://raw.githubusercontent.com/matiasvidal56/UrlCleanerEngine/main/cleaner-core/src/main/assets/rules.json"
+    val url = "https://raw.githubusercontent.com/matiasvidal56/UrlCleanerEngine/" +
+        "$urlCleanerRulesRevision/cleaner-core/src/main/assets/rules.json"
     try {
         val connection = URI(url).toURL().openConnection()
         connection.connectTimeout = 8000
@@ -16,28 +24,42 @@ fun fetchManifestData(): Pair<String, String> {
         val root = parser.parseText(jsonText) as Map<*, *>
         @Suppress("UNCHECKED_CAST")
         val platformRules = root["platform_rules"] as List<Map<*, *>>
-        val queriesBuilder = StringBuilder()
-        val hostsBuilder = StringBuilder()
+
+        val packages = linkedSetOf<String>()
+        val hosts = linkedSetOf<String>()
+        val noWwwHosts = setOf("m.me", "t.co", "youtu.be", "instagr.am", "fb.com")
+
         platformRules.forEach { rule ->
-            val packages = rule["packages"] as? List<*>
-            packages?.forEach { pkg ->
-                if ((pkg is String) && pkg.isNotBlank()) {
-                    queriesBuilder.append("<package android:name=\"$pkg\" />\n        ")
-                }
+            (rule["packages"] as? List<*>)?.forEach { pkg ->
+                if ((pkg is String) && pkg.isNotBlank()) packages.add(pkg)
             }
-            val hosts = rule["hosts"] as? List<*>
-            hosts?.forEach { host ->
+            (rule["hosts"] as? List<*>)?.forEach { host ->
                 if ((host is String) && host.isNotBlank()) {
-                    hostsBuilder.append("<data android:host=\"$host\" />\n        ")
-                    if (!host.startsWith("www.")) {
-                        hostsBuilder.append("<data android:host=\"www.$host\" />\n        ")
+                    val normalizedHost = host.lowercase()
+                    hosts.add(normalizedHost)
+                    // Only add www for base domains, never for existing subdomains
+                    // such as m.facebook.com or open.spotify.com.
+                    if (
+                        normalizedHost.count { it == '.' } == 1 &&
+                        normalizedHost !in noWwwHosts
+                    ) {
+                        hosts.add("www.$normalizedHost")
                     }
                 }
             }
         }
-        return Pair(queriesBuilder.toString().trimEnd(), hostsBuilder.toString().trimEnd())
+
+        val queries = packages.joinToString("\n        ") {
+            "<package android:name=\"$it\" />"
+        }
+        val hostData = hosts.joinToString("\n        ") {
+            "<data android:host=\"$it\" />"
+        }
+        return Pair(queries, hostData)
     } catch (e: Exception) {
-        throw IllegalStateException("BUILD CRITICAL ERROR: UrlCleanerEngine Rules Sync Failed! ${e.localizedMessage}")
+        throw IllegalStateException(
+            "BUILD CRITICAL ERROR: UrlCleanerEngine Rules Sync Failed! ${e.localizedMessage}"
+        )
     }
 }
 
@@ -55,8 +77,8 @@ android {
         applicationId = "com.mat.dev.socialrouter"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -77,14 +99,13 @@ android {
 fun syncManifestFromTemplate() {
     val templateFile = file("src/main/AndroidManifestTemplate.xml")
     val outputFile = file("src/main/AndroidManifest.xml")
-    
+
     if (templateFile.exists()) {
         println("Syncing AndroidManifest.xml from template...")
         var content = templateFile.readText()
         content = content.replace("${'$'}dynamicQueries", dynamicQueries)
         content = content.replace("${'$'}dynamicHosts", dynamicHosts)
-        
-        // Only write if the content has actually changed or the file is missing
+
         if (!outputFile.exists() || (outputFile.readText() != content)) {
             outputFile.writeText(content)
             println("AndroidManifest.xml regenerated successfully.")
@@ -96,10 +117,8 @@ fun syncManifestFromTemplate() {
     }
 }
 
-// Execute immediately during Gradle Configuration phase (Sync)
 syncManifestFromTemplate()
 
-// Also register as a task for formal build requirements
 tasks.register("generateManifestFromTemplate") {
     doLast { syncManifestFromTemplate() }
 }

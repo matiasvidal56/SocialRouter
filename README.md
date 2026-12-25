@@ -2,75 +2,92 @@
 
 SocialRouter is an intelligent, headless deep-link interceptor for Android. It catches URLs from social media platforms, sanitizes them using the `UrlCleanerEngine` library, and routes them directly to their official native applications.
 
-The app uses a dynamic, decoupled architecture that pulls routing rules directly from the cloud during compilation.
+It also transforms Apple Maps links into Google Maps / `geo:` intents, including opaque `maps.apple/p/...` short links.
 
 ## Features
 
-- **Headless UI**: Operates transparently with `Theme.NoDisplay`. No persistent interface.
-- **Dynamic Routing**: Supported package visibility and intent-filters are synchronized in real-time.
+- **Headless UI**: Operates transparently with no persistent interface.
+- **Dynamic Routing**: Supported package visibility and intent filters are generated from the pinned UrlCleanerEngine rules revision.
 - **Privacy Focused**: Strips tracking parameters before the final app receives the link.
+- **Apple Maps Redirect**: Long Apple Maps links are converted locally. Short links are resolved with one redirect request and then cached locally.
+- **Local Cache**: The last 50 resolved Apple Maps short links are cached on-device with LRU eviction and 90-day expiry. Backup is disabled so cached places are not backed up.
 
 ---
 
-## 🧭 Fallback Policy (Brave Browser)
+## Apple Maps behaviour
 
-If the target native app is not installed on the device, SocialRouter is currently hardcoded to fallback to **Brave Browser** (`com.brave.browser`). 
+1. `maps.apple.com` place/search/directions links are parsed locally and opened in Google Maps or another `geo:` handler.
+2. `maps.apple/p/<token>` short links do not contain the destination, so SocialRouter sends one `GET` request, reads Apple’s redirect `Location`, converts it, caches it and opens Google Maps.
+3. Opening the same short link again uses the local cache and does not contact Apple.
+4. If resolution fails, SocialRouter falls back to Brave Browser or a chooser excluding itself.
 
-This choice was made because Brave is my personal browser of choice, and this project was initially tailored specifically to my daily workflow. 
+Android requires manual link approval because SocialRouter cannot verify ownership of Apple’s domains:
 
-> **Future Roadmap**: In future releases, I plan to introduce a configuration UI/browser picker to allow users to select their preferred fallback browser.
-
----
-
-## 🌐 Contributing New Platforms & Filters
-
-One of the main benefits of this architecture is that **you do not need to modify SocialRouter's source code to add new apps, links, or filters**. Everything is driven by a centralized database.
-
-If you want to:
-- Add support for a new social media platform.
-- Register new domain variants (e.g., short URLs).
-- Add new tracking parameters to be stripped.
-
-Please contribute directly by submitting a Pull Request to the [UrlCleanerEngine Rules Database (rules.json)](https://github.com/matiasvidal56/UrlCleanerEngine/blob/main/cleaner-core/src/main/assets/rules.json). 
-
-Once a new rule or host is added to that JSON, **SocialRouter will automatically update its compilation manifest and package queries** during the next Gradle Sync.
+1. Go to **Settings -> Apps -> SocialRouter -> Open by default**.
+2. Enable **Open supported links**.
+3. Add/allow `maps.apple` and `maps.apple.com` if Android asks.
 
 ---
 
-## ⚙️ Android System Configuration (Required)
+## Fallback Policy (Brave Browser)
 
-For link interception to work properly on modern Android versions (Android 12+), you must manually configure the system's link associations:
+If the target native app is not installed on the device, SocialRouter falls back to **Brave Browser** (`com.brave.browser`) when available. Otherwise it shows a chooser excluding SocialRouter itself to avoid loops.
+
+---
+
+## Contributing New Platforms & Filters
+
+SocialRouter routing rules come from UrlCleanerEngine. To add a platform, host or tracking parameter, contribute to the [UrlCleanerEngine rules database](https://github.com/matiasvidal56/UrlCleanerEngine/blob/main/cleaner-core/src/main/assets/rules.json).
+
+The manifest generator is pinned to the same UrlCleanerEngine revision as the runtime dependency. Update both together:
+
+- `gradle/libs.versions.toml`
+- `urlCleanerRulesRevision` in `app/build.gradle.kts`
+
+Do not point the generator at `main` while the app depends on an older release.
+
+---
+
+## Android System Configuration (Required)
+
+For link interception to work properly on modern Android versions (Android 12+), configure link associations:
 
 1. **Unbind the Default Apps**:
-   - Go to **Settings** -> **Apps** -> **All Apps**.
-   - Select the target app you want to intercept (e.g., *Instagram*, *YouTube*, or *Spotify*).
-   - Tap **Open by default** and disable **Open supported links** (or uncheck the verified domains).
+   - Go to **Settings -> Apps -> All Apps**.
+   - Select the target app you want to intercept, such as Instagram, YouTube or Spotify.
+   - Tap **Open by default** and disable **Open supported links** or uncheck verified domains.
 
 2. **Bind to SocialRouter**:
-   - Go back to **Settings** -> **Apps** -> **All Apps** -> **SocialRouter**.
+   - Go to **Settings -> Apps -> All Apps -> SocialRouter**.
    - Tap **Open by default** and enable **Open supported links**.
-   - Tap **Add link** and check all the domains you wish to intercept (e.g., `instagram.com`, `youtu.be`, etc.).
-   - Ensure *SocialRouter* is set as an allowed link handler.
+   - Tap **Add link** and check the domains you wish to intercept.
 
 ---
 
-## 🛠️ Build Process & Dynamic Rules (Manifest Template Pattern)
+## Build Process & Dynamic Rules (Manifest Template Pattern)
 
-This project utilizes a **Manifest Template Pattern** to dynamically manage package visibility (`<queries>`) and intent filters based on the active rules of `UrlCleanerEngine`.
+`app/src/main/AndroidManifestTemplate.xml` is the source of truth. Do not edit the generated `AndroidManifest.xml` directly.
 
-### How it works:
-1. **The Source of Truth**: The main configuration file is `app/src/main/AndroidManifestTemplate.xml`. **Do not edit `AndroidManifest.xml` directly**, as it is automatically generated and overwritten.
-2. **Automated Generation**: During Gradle Sync, the build script fetches the latest `rules.json` from the remote repository and injects the processed data into the `${dynamicQueries}` and `${dynamicHosts}` placeholders.
-3. **IDE Integration**: The final merged file is written to `src/main/AndroidManifest.xml` locally. This ensures Android Studio recognizes the configuration natively and eliminates any "Generated files should not be edited" IDE warnings.
-
-### Guide for Developers:
-- If you need to add custom permissions, activities, or services, always add them to **`AndroidManifestTemplate.xml`**.
-- The `AndroidManifest.xml` file is excluded from Git (`.gitignore`) to guarantee that every developer generates a fresh, updated copy upon compilation.
+During Gradle sync, the build script fetches `rules.json` from the pinned UrlCleanerEngine revision and injects package queries and hosts into the template.
 
 ---
+
+## Manual test checklist
+
+- Apple Maps short link first open.
+- Same Apple Maps short link second open from cache.
+- Long Apple Maps place link.
+- Apple Maps search link.
+- Apple Maps directions link.
+- Airplane mode / no network fallback.
+- Instagram, Threads, Facebook and Messenger links.
+- No routing loop.
+- No debug toasts in a release build.
 
 ## Dependencies
-- **UrlCleanerEngine**: v1.1.0 via JitPack.
+
+- **UrlCleanerEngine**: temporary PR #1 commit `b096978c7998a33a2f3dca08df17634b28c220b1` via JitPack for pre-release testing. Change to `v1.2.0` after the engine release is tagged.
 
 ## License
+
 This project is licensed under the MIT License.
