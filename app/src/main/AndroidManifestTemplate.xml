@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Required only to resolve opaque Apple Maps short links. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- Define package visibility dynamically from the engine rules -->
     <queries>
         <package android:name="com.brave.browser" />
+        <package android:name="com.google.android.apps.maps" />
         ${dynamicQueries}
     </queries>
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="Social Router"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -31,6 +35,27 @@
 
                 <!-- Auto-generated hosts from rules.json -->
                 ${dynamicHosts}
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".AppleMapsActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+
+            <!-- Apple Maps links are transformed, not merely cleaned. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:host="maps.apple" />
+                <data android:host="maps.apple.com" />
+                <data android:host="www.maps.apple.com" />
             </intent-filter>
         </activity>
     </application>
